@@ -592,11 +592,7 @@ public class ReportingService {
             result = searchTransactions(filters);
         } catch (ApiException | RuntimeException e) {
             String message = "Failed to generate summary statistics";
-            if (e instanceof ApiException) {
-                message += ": " + e.getMessage();
-            } else {
-                System.err.println(message + ": " + e);
-            }
+            System.err.println(message + ": " + e);
             Map<String, Object> failure = new LinkedHashMap<>();
             failure.put("success", false);
             failure.put("error", message);
