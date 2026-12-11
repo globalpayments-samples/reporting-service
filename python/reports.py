@@ -5,7 +5,7 @@ This script provides RESTful API endpoints for accessing Global Payments
 reporting functionality including transaction search, details, settlement
 reports, and data export capabilities.
 
-Python version 3.7 or higher
+Python version 3.11 or higher
 """
 
 from flask import Blueprint, request, jsonify, Response, current_app
@@ -13,7 +13,9 @@ from datetime import datetime
 from typing import Dict, Any
 
 from reporting_service import (
+    BadRequest,
     GlobalPaymentsReportingService,
+    ReportError,
     get_sdk_config_status,
     validate_environment_config
 )
@@ -51,11 +53,11 @@ def validate_required_params(params: Dict[str, Any], required: list) -> None:
         required: Required parameter names
 
     Raises:
-        ValueError: If required parameters are missing
+        BadRequest: If required parameters are missing
     """
     for param in required:
         if param not in params or params[param] == '':
-            raise ValueError(f"Missing required parameter: {param}")
+            raise BadRequest(f"Missing required parameter: {param}")
 
 
 def validate_date_format(date_str: str, date_format: str = '%Y-%m-%d') -> bool:
@@ -111,18 +113,19 @@ def filter_empty_params(params: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in params.items() if v not in ('', None)}
 
 
-@reports_bp.route('/', methods=['GET', 'POST', 'OPTIONS'])
+@reports_bp.route('/api/reports', methods=['GET', 'POST', 'OPTIONS'])
 @reports_bp.route('/reports', methods=['GET', 'POST', 'OPTIONS'])
 def reports_handler():
     """Main reports endpoint handler"""
+    # The page calls /api/reports, the same path as the Node.js server;
+    # /reports is kept for existing callers. The service (and its GP API
+    # credentials) is only created for actions that call the gateway, so the
+    # docs and the config check work before the .env is filled in.
     # Handle preflight OPTIONS request
     if request.method == 'OPTIONS':
         return '', 200
 
     try:
-        # Initialize the reporting service
-        reporting_service = GlobalPaymentsReportingService()
-
         # Get request parameters
         params = get_request_params()
         action = params.get('action', '')
@@ -145,22 +148,22 @@ def reports_handler():
 
             # Validate date formats if provided
             if filters['start_date'] and not validate_date_format(filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if filters['end_date'] and not validate_date_format(filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             filters = filter_empty_params(filters)
 
-            result = reporting_service.search_transactions(filters)
+            result = GlobalPaymentsReportingService().search_transactions(filters)
             return jsonify(result)
 
         elif action == 'detail':
             # Get transaction details
             validate_required_params(params, ['transaction_id'])
 
-            result = reporting_service.get_transaction_details(params['transaction_id'])
+            result = GlobalPaymentsReportingService().get_transaction_details(params['transaction_id'])
             return jsonify(result)
 
         elif action == 'settlement':
@@ -174,15 +177,15 @@ def reports_handler():
 
             # Validate date formats if provided
             if settlement_params['start_date'] and not validate_date_format(settlement_params['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if settlement_params['end_date'] and not validate_date_format(settlement_params['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             settlement_params = filter_empty_params(settlement_params)
 
-            result = reporting_service.get_settlement_report(settlement_params)
+            result = GlobalPaymentsReportingService().get_settlement_report(settlement_params)
             return jsonify(result)
 
         elif action == 'export':
@@ -200,19 +203,19 @@ def reports_handler():
 
             export_format = params.get('format', 'json')
             if export_format not in ['json', 'csv', 'xml']:
-                raise ValueError('Invalid format. Supported formats: json, csv, xml')
+                raise BadRequest('Invalid format. Supported formats: json, csv, xml')
 
             # Validate date formats if provided
             if export_filters['start_date'] and not validate_date_format(export_filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if export_filters['end_date'] and not validate_date_format(export_filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             export_filters = filter_empty_params(export_filters)
 
-            result = reporting_service.export_transactions(export_filters, export_format)
+            result = GlobalPaymentsReportingService().export_transactions(export_filters, export_format)
 
             if export_format == 'csv':
                 return Response(
@@ -238,15 +241,15 @@ def reports_handler():
 
             # Validate date formats if provided
             if summary_params['start_date'] and not validate_date_format(summary_params['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if summary_params['end_date'] and not validate_date_format(summary_params['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             summary_params = filter_empty_params(summary_params)
 
-            result = reporting_service.get_summary_stats(summary_params)
+            result = GlobalPaymentsReportingService().get_summary_stats(summary_params)
             return jsonify(result)
 
         elif action == 'disputes':
@@ -262,22 +265,22 @@ def reports_handler():
 
             # Validate date formats if provided
             if dispute_filters['start_date'] and not validate_date_format(dispute_filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if dispute_filters['end_date'] and not validate_date_format(dispute_filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             dispute_filters = filter_empty_params(dispute_filters)
 
-            result = reporting_service.get_dispute_report(dispute_filters)
+            result = GlobalPaymentsReportingService().get_dispute_report(dispute_filters)
             return jsonify(result)
 
         elif action == 'dispute_detail':
             # Get dispute details
             validate_required_params(params, ['dispute_id'])
 
-            result = reporting_service.get_dispute_details(params['dispute_id'])
+            result = GlobalPaymentsReportingService().get_dispute_details(params['dispute_id'])
             return jsonify(result)
 
         elif action == 'deposits':
@@ -293,22 +296,22 @@ def reports_handler():
 
             # Validate date formats if provided
             if deposit_filters['start_date'] and not validate_date_format(deposit_filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if deposit_filters['end_date'] and not validate_date_format(deposit_filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             deposit_filters = filter_empty_params(deposit_filters)
 
-            result = reporting_service.get_deposit_report(deposit_filters)
+            result = GlobalPaymentsReportingService().get_deposit_report(deposit_filters)
             return jsonify(result)
 
         elif action == 'deposit_detail':
             # Get deposit details
             validate_required_params(params, ['deposit_id'])
 
-            result = reporting_service.get_deposit_details(params['deposit_id'])
+            result = GlobalPaymentsReportingService().get_deposit_details(params['deposit_id'])
             return jsonify(result)
 
         elif action == 'batches':
@@ -320,15 +323,15 @@ def reports_handler():
 
             # Validate date formats if provided
             if batch_filters['start_date'] and not validate_date_format(batch_filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if batch_filters['end_date'] and not validate_date_format(batch_filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             batch_filters = filter_empty_params(batch_filters)
 
-            result = reporting_service.get_batch_report(batch_filters)
+            result = GlobalPaymentsReportingService().get_batch_report(batch_filters)
             return jsonify(result)
 
         elif action == 'declines':
@@ -346,15 +349,15 @@ def reports_handler():
 
             # Validate date formats if provided
             if decline_filters['start_date'] and not validate_date_format(decline_filters['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if decline_filters['end_date'] and not validate_date_format(decline_filters['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             decline_filters = filter_empty_params(decline_filters)
 
-            result = reporting_service.get_declined_transactions_report(decline_filters)
+            result = GlobalPaymentsReportingService().get_declined_transactions_report(decline_filters)
             return jsonify(result)
 
         elif action == 'date_range':
@@ -370,15 +373,15 @@ def reports_handler():
 
             # Validate date formats if provided
             if date_range_params['start_date'] and not validate_date_format(date_range_params['start_date']):
-                raise ValueError('Invalid start_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid start_date format. Use YYYY-MM-DD.')
 
             if date_range_params['end_date'] and not validate_date_format(date_range_params['end_date']):
-                raise ValueError('Invalid end_date format. Use YYYY-MM-DD.')
+                raise BadRequest('Invalid end_date format. Use YYYY-MM-DD.')
 
             # Remove empty filters
             date_range_params = filter_empty_params(date_range_params)
 
-            result = reporting_service.get_date_range_report(date_range_params)
+            result = GlobalPaymentsReportingService().get_date_range_report(date_range_params)
             return jsonify(result)
 
         elif action == 'config':
@@ -392,19 +395,19 @@ def reports_handler():
                     'sdk_status': config_status,
                     'environment_validation': env_validation,
                     'api_endpoints': {
-                        'search': '/reports?action=search',
-                        'detail': '/reports?action=detail&transaction_id={id}',
-                        'settlement': '/reports?action=settlement',
-                        'disputes': '/reports?action=disputes',
-                        'dispute_detail': '/reports?action=dispute_detail&dispute_id={id}',
-                        'deposits': '/reports?action=deposits',
-                        'deposit_detail': '/reports?action=deposit_detail&deposit_id={id}',
-                        'batches': '/reports?action=batches',
-                        'declines': '/reports?action=declines',
-                        'date_range': '/reports?action=date_range',
-                        'export': '/reports?action=export&format={json|csv|xml}',
-                        'summary': '/reports?action=summary',
-                        'config': '/reports?action=config'
+                        'search': '/api/reports?action=search',
+                        'detail': '/api/reports?action=detail&transaction_id={id}',
+                        'settlement': '/api/reports?action=settlement',
+                        'disputes': '/api/reports?action=disputes',
+                        'dispute_detail': '/api/reports?action=dispute_detail&dispute_id={id}',
+                        'deposits': '/api/reports?action=deposits',
+                        'deposit_detail': '/api/reports?action=deposit_detail&deposit_id={id}',
+                        'batches': '/api/reports?action=batches',
+                        'declines': '/api/reports?action=declines',
+                        'date_range': '/api/reports?action=date_range',
+                        'export': '/api/reports?action=export&format={json|csv|xml}',
+                        'summary': '/api/reports?action=summary',
+                        'config': '/api/reports?action=config'
                     }
                 },
                 'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -420,7 +423,7 @@ def reports_handler():
                     'description': 'RESTful API for Global Payments transaction reporting and analytics',
                     'endpoints': {
                         'search': {
-                            'url': '/reports?action=search',
+                            'url': '/api/reports?action=search',
                             'method': 'GET/POST',
                             'description': 'Search transactions with filters and pagination',
                             'parameters': {
@@ -429,7 +432,7 @@ def reports_handler():
                                 'start_date': 'Start date (YYYY-MM-DD)',
                                 'end_date': 'End date (YYYY-MM-DD)',
                                 'transaction_id': 'Specific transaction ID',
-                                'payment_type': 'Payment type (sale, refund, authorize, capture)',
+                                'payment_type': 'Payment type (sale, refund)',
                                 'status': 'Transaction status',
                                 'amount_min': 'Minimum amount',
                                 'amount_max': 'Maximum amount',
@@ -437,7 +440,7 @@ def reports_handler():
                             }
                         },
                         'detail': {
-                            'url': '/reports?action=detail&transaction_id={id}',
+                            'url': '/api/reports?action=detail&transaction_id={id}',
                             'method': 'GET',
                             'description': 'Get detailed transaction information',
                             'parameters': {
@@ -445,7 +448,7 @@ def reports_handler():
                             }
                         },
                         'settlement': {
-                            'url': '/reports?action=settlement',
+                            'url': '/api/reports?action=settlement',
                             'method': 'GET/POST',
                             'description': 'Get settlement report',
                             'parameters': {
@@ -456,7 +459,7 @@ def reports_handler():
                             }
                         },
                         'export': {
-                            'url': '/reports?action=export&format={json|csv|xml}',
+                            'url': '/api/reports?action=export&format={json|csv|xml}',
                             'method': 'GET/POST',
                             'description': 'Export transaction data',
                             'parameters': {
@@ -465,7 +468,7 @@ def reports_handler():
                             }
                         },
                         'summary': {
-                            'url': '/reports?action=summary',
+                            'url': '/api/reports?action=summary',
                             'method': 'GET/POST',
                             'description': 'Get summary statistics',
                             'parameters': {
@@ -474,7 +477,7 @@ def reports_handler():
                             }
                         },
                         'disputes': {
-                            'url': '/reports?action=disputes',
+                            'url': '/api/reports?action=disputes',
                             'method': 'GET/POST',
                             'description': 'Get dispute report',
                             'parameters': {
@@ -487,7 +490,7 @@ def reports_handler():
                             }
                         },
                         'deposits': {
-                            'url': '/reports?action=deposits',
+                            'url': '/api/reports?action=deposits',
                             'method': 'GET/POST',
                             'description': 'Get deposit report',
                             'parameters': {
@@ -500,7 +503,7 @@ def reports_handler():
                             }
                         },
                         'batches': {
-                            'url': '/reports?action=batches',
+                            'url': '/api/reports?action=batches',
                             'method': 'GET/POST',
                             'description': 'Get batch report',
                             'parameters': {
@@ -509,7 +512,7 @@ def reports_handler():
                             }
                         },
                         'declines': {
-                            'url': '/reports?action=declines',
+                            'url': '/api/reports?action=declines',
                             'method': 'GET/POST',
                             'description': 'Get declined transactions report',
                             'parameters': {
@@ -524,7 +527,7 @@ def reports_handler():
                             }
                         },
                         'date_range': {
-                            'url': '/reports?action=date_range',
+                            'url': '/api/reports?action=date_range',
                             'method': 'GET/POST',
                             'description': 'Get comprehensive date range report',
                             'parameters': {
@@ -537,7 +540,7 @@ def reports_handler():
                             }
                         },
                         'config': {
-                            'url': '/reports?action=config',
+                            'url': '/api/reports?action=config',
                             'method': 'GET',
                             'description': 'Get API configuration and status'
                         }
@@ -547,13 +550,21 @@ def reports_handler():
             })
 
         else:
-            raise ValueError(f"Invalid action: {action}")
+            raise BadRequest(f"Invalid action: {action}")
 
-    except ValueError as e:
+    except BadRequest as e:
         # Validation messages are written for the caller
-        return handle_error(str(e), 400, 'VALIDATION_ERROR')
-    except ApiException as e:
-        return handle_error(str(e), 400, 'API_ERROR')
+        return handle_error(e.public_message, 400, 'VALIDATION_ERROR')
+    except ValueError:
+        current_app.logger.warning('Invalid reporting request', exc_info=True)
+        return handle_error('Invalid request parameters', 400, 'VALIDATION_ERROR')
+    except ReportError as e:
+        # The gateway's error goes to the server log, the page gets the report's own message
+        current_app.logger.warning('Reporting request failed: %s', e)
+        return handle_error(e.public_message, 400, 'API_ERROR')
+    except ApiException:
+        current_app.logger.exception('Reporting request failed')
+        return handle_error('The reporting request failed', 400, 'API_ERROR')
     except Exception:
         # Log unexpected errors on the server and return a generic message
         current_app.logger.exception('Unexpected error in the reporting request')

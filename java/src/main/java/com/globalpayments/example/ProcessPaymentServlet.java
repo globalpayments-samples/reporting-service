@@ -35,7 +35,8 @@ import java.math.BigDecimal;
 public class ProcessPaymentServlet extends HttpServlet {
     
     private static final long serialVersionUID = 1L;
-    private final Dotenv dotenv = Dotenv.load();
+    // .env is optional: Docker and CI pass the variables in the environment
+    private final Dotenv dotenv = Dotenv.configure().ignoreIfMissing().load();
     
     /**
      * Initializes the servlet and configures the Global Payments SDK.
@@ -53,7 +54,9 @@ public class ProcessPaymentServlet extends HttpServlet {
             config.setVersionNumber("0000");
             config.setServiceUrl("https://cert.api2.heartlandportico.com");
 
-            ServicesContainer.configureService(config);
+            // Registered as "portico" so it does not replace the GP API default
+            // config the reports use (see ReportingService.java)
+            ServicesContainer.configureService(config, "portico");
         } catch (ConfigurationException e) {
             // Log configuration errors and propagate as ServletException
             throw new ServletException("Failed to configure Global Payments SDK", e);
@@ -149,7 +152,7 @@ public class ProcessPaymentServlet extends HttpServlet {
                     .withAllowDuplicates(true)
                     .withCurrency("USD")
                     .withAddress(address)
-                    .execute();
+                    .execute("portico");
 
             // Verify transaction was successful
             if (!"00".equals(transaction.getResponseCode())) {
